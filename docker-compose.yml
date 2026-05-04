@@ -1,0 +1,85 @@
+# Mattermost self-hosted stack — Caddy (auto-TLS) + Mattermost Team Edition + Postgres
+#
+# Sizing target: ~5 users on a $12/mo DigitalOcean s-1vcpu-2gb droplet.
+# Image tags pinned to majors; bump deliberately after reviewing changelogs.
+#
+# First boot:
+#   cp .env.example .env && $EDITOR .env
+#   ./scripts/init-volumes.sh         # create + chown volume dirs
+#   docker compose up -d
+#   docker logs caddy                 # confirm Let's Encrypt cert issued
+
+name: mattermost
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mmuser
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: mattermost
+    volumes:
+      - ./volumes/postgres:/var/lib/postgresql/data
+    networks:
+      - mm-net
+    # Internal only — never published to the host
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mmuser -d mattermost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mattermost:
+    # LTS / Extended Support Release. Bump deliberately after reading the changelog.
+    # Latest rolling release is `11.x` — switch only if you want new features over stability.
+    image: mattermost/mattermost-team-edition:10.11
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Database
+      MM_SQLSETTINGS_DRIVERNAME: postgres
+      MM_SQLSETTINGS_DATASOURCE: postgres://mmuser:${POSTGRES_PASSWORD}@postgres:5432/mattermost?sslmode=disable&connect_timeout=10
+      # Site URL (must match Caddy hostname)
+      MM_SERVICESETTINGS_SITEURL: https://${MM_DOMAIN:?MM_DOMAIN is required}
+      # File storage — local volume
+      MM_FILESETTINGS_DRIVERNAME: local
+      MM_FILESETTINGS_DIRECTORY: /mattermost/data/
+      # Privacy: only sender + channel sent to HPNS, not message body
+      MM_EMAILSETTINGS_PUSHNOTIFICATIONCONTENTS: generic
+      # Timezone
+      TZ: ${TZ:-America/Mexico_City}
+    volumes:
+      - ./volumes/mattermost/config:/mattermost/config:rw
+      - ./volumes/mattermost/data:/mattermost/data:rw
+      - ./volumes/mattermost/logs:/mattermost/logs:rw
+      - ./volumes/mattermost/plugins:/mattermost/plugins:rw
+      - ./volumes/mattermost/client-plugins:/mattermost/client/plugins:rw
+      - ./volumes/mattermost/bleve-indexes:/mattermost/bleve-indexes:rw
+    networks:
+      - mm-net
+    # Internal only — Caddy proxies in front; never publish 8065 to the host
+
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    depends_on:
+      - mattermost
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    environment:
+      MM_DOMAIN: ${MM_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./volumes/caddy/data:/data
+      - ./volumes/caddy/config:/config
+    networks:
+      - mm-net
+
+networks:
+  mm-net:
+    driver: bridge

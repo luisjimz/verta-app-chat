@@ -1,0 +1,12 @@
+# Secrets — never commit
+.env
+
+# Persistent data — managed on the droplet, not in git
+volumes/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/

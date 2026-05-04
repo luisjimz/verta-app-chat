@@ -1,0 +1,85 @@
+# Local development override — no Caddy, no TLS, no domain required.
+# Mattermost is exposed directly on http://localhost:8065.
+#
+# Uses Docker named volumes (not bind mounts) to avoid uid:gid permission
+# issues on Windows / macOS Docker Desktop.
+#
+# Usage:
+#   docker compose -f docker-compose.local.yml up -d
+#   open http://localhost:8065
+#
+# Stop (keeps data):
+#   docker compose -f docker-compose.local.yml down
+#
+# Nuke everything (deletes channels, users, files):
+#   docker compose -f docker-compose.local.yml down -v
+
+name: mattermost-local
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mmuser
+      POSTGRES_PASSWORD: localdev
+      POSTGRES_DB: mattermost
+    volumes:
+      - mm_postgres:/var/lib/postgresql/data
+    networks:
+      - mm-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mmuser -d mattermost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mattermost:
+    # LTS / Extended Support Release. Match the production stack.
+    image: mattermost/mattermost-team-edition:10.11
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8065:8065"
+    environment:
+      MM_SQLSETTINGS_DRIVERNAME: postgres
+      MM_SQLSETTINGS_DATASOURCE: postgres://mmuser:localdev@postgres:5432/mattermost?sslmode=disable&connect_timeout=10
+      MM_SERVICESETTINGS_SITEURL: http://localhost:8065
+      MM_FILESETTINGS_DRIVERNAME: local
+      MM_FILESETTINGS_DIRECTORY: /mattermost/data/
+      # Dev-friendly password rules (don't use in production!)
+      MM_PASSWORDSETTINGS_MINIMUMLENGTH: "5"
+      MM_PASSWORDSETTINGS_LOWERCASE: "false"
+      MM_PASSWORDSETTINGS_NUMBER: "false"
+      MM_PASSWORDSETTINGS_UPPERCASE: "false"
+      MM_PASSWORDSETTINGS_SYMBOL: "false"
+      # Allow incoming webhooks (off by default in newer versions)
+      MM_SERVICESETTINGS_ENABLEINCOMINGWEBHOOKS: "true"
+      MM_SERVICESETTINGS_ENABLEOUTGOINGWEBHOOKS: "true"
+      MM_SERVICESETTINGS_ENABLECOMMANDS: "true"
+      MM_SERVICESETTINGS_ENABLEUSERACCESSTOKENS: "true"
+      TZ: America/Mexico_City
+    volumes:
+      - mm_config:/mattermost/config
+      - mm_data:/mattermost/data
+      - mm_logs:/mattermost/logs
+      - mm_plugins:/mattermost/plugins
+      - mm_client_plugins:/mattermost/client/plugins
+      - mm_bleve:/mattermost/bleve-indexes
+    networks:
+      - mm-net
+
+networks:
+  mm-net:
+    driver: bridge
+
+volumes:
+  mm_postgres:
+  mm_config:
+  mm_data:
+  mm_logs:
+  mm_plugins:
+  mm_client_plugins:
+  mm_bleve:

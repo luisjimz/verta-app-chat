@@ -1,0 +1,12 @@
+# Default: detect text files, normalize to LF on commit and checkout.
+# Critical for this repo: shell scripts and Caddyfile run on Linux containers /
+# the droplet, so they MUST stay LF even when checked out on Windows.
+
+* text=auto eol=lf
+
+# Explicit overrides for files we know are Linux-side
+*.sh        text eol=lf
+*.yml       text eol=lf
+*.yaml      text eol=lf
+Caddyfile   text eol=lf
+.env.example text eol=lf

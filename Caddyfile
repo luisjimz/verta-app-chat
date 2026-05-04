@@ -1,0 +1,37 @@
+# Caddy reverse proxy for Mattermost.
+# Caddy auto-provisions and auto-renews Let's Encrypt certs for {$MM_DOMAIN}.
+# HTTP→HTTPS redirect, HTTP/2, HTTP/3, OCSP stapling — all handled automatically.
+
+{$MM_DOMAIN} {
+	# Mattermost internal port; container hostname matches the compose service name.
+	reverse_proxy mattermost:8065 {
+		# Pass real client info so Mattermost logs the right IP.
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+
+	# Standard hardening headers.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Mattermost handles its own CSP — don't double-apply.
+		-Server
+	}
+
+	# WebSockets for real-time messaging are handled by reverse_proxy automatically
+	# (Caddy v2 detects Upgrade: websocket and proxies correctly).
+
+	# Reasonable upload limits — adjust if you raise Mattermost's MaxFileSize.
+	request_body {
+		max_size 100MB
+	}
+
+	# Logs to stdout for `docker logs caddy`.
+	log {
+		output stdout
+		format console
+	}
+}
